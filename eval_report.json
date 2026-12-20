@@ -1,0 +1,26 @@
+[
+  {
+    "id": "eg_01_excused_late_high_relevance",
+    "status": "PASS",
+    "issues": [],
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "eg_02_unexcused_late_low_novelty",
+    "status": "PASS",
+    "issues": [],
+    "model": "gemini-3.5-flash"
+  },
+  {
+    "id": "eg_03_conditional_scope_candidate",
+    "status": "PASS",
+    "issues": [],
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "eg_04_cross_border_enforcement_sensitivity",
+    "status": "PASS",
+    "issues": [],
+    "model": "gemini-3.5-flash-lite"
+  }
+]

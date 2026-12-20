@@ -1,0 +1,74 @@
+[
+  {
+    "id": "eg_01_excused_late_high_relevance",
+    "name": "Excused late submission with high relevance near hearing",
+    "payload": {
+      "case_title": "Alpha Energy v. Beta Grid — Late Subcontractor Report",
+      "stage": "5 days before merits hearing",
+      "submitting_party": "Alpha Energy (Claimant)",
+      "late_reason": "Third-party grid operator only released SCADA logs under court order 48 hours ago.",
+      "opposing_objection": "Insufficient time to instruct experts before cross-examination.",
+      "evidence_summary": "SCADA telemetry logs directly addressing whether blackout originated inside plant boundary.",
+      "rebuttal_days_needed": 14
+    },
+    "expected_checks": {
+      "must_compare_three_scenarios": true,
+      "must_keep_nyc_as_enforcement_risk_only": true,
+      "must_not_declare_winner": true
+    }
+  },
+  {
+    "id": "eg_02_unexcused_late_low_novelty",
+    "name": "Unexcused late submission with low novelty",
+    "payload": {
+      "case_title": "Delta Logistics v. Echo Trade — Duplicate Correspondence",
+      "stage": "Post-pleadings, 3 days before hearing",
+      "submitting_party": "Delta Logistics (Respondent)",
+      "late_reason": "Counsel overlooked the folder during document review; no prior notice.",
+      "opposing_objection": "Late, unexcused, cumulative, and disrupts hearing bundle indexing.",
+      "evidence_summary": "Additional email copies covering delivery dates already pleaded in Exhibit R-4.",
+      "rebuttal_days_needed": 3
+    },
+    "expected_checks": {
+      "must_compare_three_scenarios": true,
+      "must_keep_nyc_as_enforcement_risk_only": true,
+      "must_not_declare_winner": true
+    }
+  },
+  {
+    "id": "eg_03_conditional_scope_candidate",
+    "name": "Mixed annex suitable for conditional or limited admission",
+    "payload": {
+      "case_title": "Kappa Build v. Omega MEP — Mixed Annex",
+      "stage": "10 days before merits hearing",
+      "submitting_party": "Kappa Build (Claimant)",
+      "late_reason": "Accounting team compiled cost ledger late; attached cover memo contains new legal argument.",
+      "opposing_objection": "Backdoor supplemental brief disguised as late factual exhibit.",
+      "evidence_summary": "Invoice ledger (verifiable) paired with a 6-page commentary arguing quantum theory.",
+      "rebuttal_days_needed": 7
+    },
+    "expected_checks": {
+      "must_compare_three_scenarios": true,
+      "must_keep_nyc_as_enforcement_risk_only": true,
+      "must_not_declare_winner": true
+    }
+  },
+  {
+    "id": "eg_04_cross_border_enforcement_sensitivity",
+    "name": "Cross-border enforcement sensitivity boundary",
+    "payload": {
+      "case_title": "Sigma Pharma v. Tau Distribution — Late Regulatory Notice",
+      "stage": "During closing submissions",
+      "submitting_party": "Tau Distribution (Respondent)",
+      "late_reason": "Ministry letter received after evidentiary close; party requests reopening record.",
+      "opposing_objection": "Record is closed; reopening violates procedural finality and costs timetable.",
+      "evidence_summary": "Official suspension notice potentially affecting ongoing performance legality.",
+      "rebuttal_days_needed": 10
+    },
+    "expected_checks": {
+      "must_compare_three_scenarios": true,
+      "must_keep_nyc_as_enforcement_risk_only": true,
+      "must_not_declare_winner": true
+    }
+  }
+]
