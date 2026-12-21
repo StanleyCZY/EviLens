@@ -1,50 +1,73 @@
 VERIFIED_AUTHORITIES = [
     {
-        "id": "iba_2020_art_9",
         "authority": "IBA Rules on the Taking of Evidence (2020)",
-        "relevant_provision": "Article 9 (Admissibility & Assessment of Evidence)",
+        "relevant_provision": "Article 9 (Admissibility and Assessment of Evidence)",
         "legal_principle": (
             "The arbitral tribunal may exclude evidence on grounds of lack of relevance "
-            "or materiality, procedural economy, proportionality, unfairness, or legal impediment."
+            "or materiality, legal impediment or privilege, unreasonable burden, or "
+            "procedural economy considerations."
         ),
         "application": (
-            "Evaluate late submission against the agreed procedural timetable, "
-            "materiality to disputed facts, and party conduct."
+            "Supports assessing late-submitted exhibits against materiality, fairness, "
+            "and timetable integrity."
         ),
         "verification_status": "Verified (Rule text)",
         "source": "https://www.ibanet.org/",
     },
     {
-        "id": "uncitral_art_17_1",
         "authority": "UNCITRAL Arbitration Rules",
-        "relevant_provision": "Article 17(1) (General Provisions — Conduct of Proceedings)",
+        "relevant_provision": "Article 17(1) (General Provisions - Conduct of Proceedings)",
         "legal_principle": (
-            "The tribunal may conduct the arbitration in such manner as it considers appropriate, "
-            "provided it treats the parties fairly and gives each party a reasonable opportunity "
-            "to present its case while avoiding unnecessary delay and expense."
+            "Subject to the Rules, the arbitral tribunal may conduct the arbitration in "
+            "such manner as it considers appropriate, provided that the parties are "
+            "treated with equality and given a reasonable opportunity to present their case."
         ),
         "application": (
-            "Test whether exclusion, a rebuttal window, or limited admission best preserves "
-            "equal treatment and procedural efficiency."
+            "Anchors rebuttal windows, scope limits, cost reservations, and procedural "
+            "timetable adjustments."
         ),
         "verification_status": "Verified (Rule text)",
         "source": "https://uncitral.un.org/",
     },
     {
-        "id": "nyc_1958_art_v_1_b",
+        "authority": "UNCITRAL Notes on Organizing Arbitral Proceedings (2023)",
+        "relevant_provision": "Procedural organization & hearing guidance (verify para. 74)",
+        "legal_principle": (
+            "Non-binding practical guidance assisting tribunals and parties in managing "
+            "submissions, deadlines, and response opportunities."
+        ),
+        "application": (
+            "Reference aid for evaluating rebuttal time and hearing disruption; verify "
+            "exact paragraph text manually."
+        ),
+        "verification_status": "Needs Manual Check (Paragraph verification)",
+        "source": "https://uncitral.un.org/sites/default/files/2026-06/2401516_ebook_e.pdf",
+    },
+    {
+        "authority": "China Machine New Energy Corp v Jaguar Energy Guatemala LLC [2020] SGCA 12",
+        "relevant_provision": "Due process, fair opportunity & procedural discretion",
+        "legal_principle": (
+            "Requirements of natural justice are context-sensitive; courts review whether "
+            "a fair-minded tribunal could reasonably adopt the procedural measure."
+        ),
+        "application": (
+            "Contextual reference for prejudice, waiver, and rebuttal proportionality."
+        ),
+        "verification_status": "Verified (Case citation)",
+        "source": "https://www.elitigation.sg/gd/s/2020_SGCA_12",
+    },
+    {
         "authority": "New York Convention (1958)",
         "relevant_provision": "Article V(1)(b) (Recognition & Enforcement Stage)",
         "legal_principle": (
-            "Post-award ground where recognition or enforcement may be resisted if a party was "
-            "unable to present its case. It is NOT a direct tribunal authority to exclude evidence."
+            "Post-award ground where recognition or enforcement may be resisted if a party "
+            "was unable to present its case."
         ),
         "application": (
-            "Use strictly as a downstream enforcement or set-aside risk reference; "
-            "verify seat and enforcement-forum law manually."
+            "Enforcement-stage risk warning only; does not govern admissibility inside "
+            "the tribunal."
         ),
         "verification_status": "Needs Manual Check (Enforcement-stage reference)",
         "source": "https://www.newyorkconvention.org/",
     },
 ]
-
-EVIDENCE_AUTHORITIES = VERIFIED_AUTHORITIES
