@@ -1,71 +1,46 @@
 import json
 
 
-def to_markdown_report(case_input: dict, report: dict) -> str:
-    positions = report.get("party_positions", {})
-    ffb = report.get("four_factor_balance", {})
-
+def build_markdown_report(report: dict, payload: dict) -> str:
+    sections = report.get("report_sections") or {}
     lines = [
-        "# EviLens — Tribunal Procedural Assessment Report",
+        f"# {report.get('product_title', 'EviLens')} — Tribunal Assessment Report",
+        "",
+        f"> {report.get('core_principle', '')}",
+        "",
         f"- **Generated:** {report.get('generated_at', '')}",
         f"- **Model:** {report.get('model_used', '')}",
-        f"- **Scope:** Sole Arbitrator / Tribunal Decision Support (Non-Binding)",
-        f"> {report.get('disclaimer', '')}",
+        f"- **Case Title:** {payload.get('case_title', '')}",
+        f"- **Deadline / Actual Submission:** {payload.get('original_deadline', 'N/A')} / {payload.get('actual_submission_date', 'N/A')}",
+        f"- **Rules / Seat:** {payload.get('applicable_rules', 'N/A')} / {payload.get('arbitration_seat', 'N/A')}",
         "",
-        "## 01 — Case & Evidence Intake",
-        f"- **Case:** {case_input.get('case_title', '')}",
-        f"- **Procedural Stage:** {case_input.get('stage', '')}",
-        f"- **Submitting Party:** {case_input.get('submitting_party', '')}",
-        f"- **Rebuttal Days Needed:** {case_input.get('rebuttal_days_needed', 0)}",
-        f"- **Late Reason:** {case_input.get('late_reason', '')}",
-        f"- **Opposing Objection:** {case_input.get('opposing_objection', '')}",
-        f"- **Evidence Summary:** {case_input.get('evidence_summary', '')}",
+        "## 1. Case Background",
+        sections.get("1_case_background", ""),
         "",
-        "### Neutral Framing of Party Positions",
-        f"- **Submitting Party (Strongest Case):** {positions.get('submitting_party_strongest_case', '')}",
-        f"- **Opposing Party (Strongest Case):** {positions.get('opposing_party_strongest_case', '')}",
+        "## 2. Applicable Arbitration Rules",
+        sections.get("2_applicable_arbitration_rules", ""),
         "",
-        "## 02 — Four-Factor Procedural Analysis",
-        f"- **Procedural Fairness:** {ffb.get('procedural_fairness', '')}",
-        f"- **Efficiency:** {ffb.get('efficiency', '')}",
-        f"- **Relevance of Evidence:** {ffb.get('relevance_of_evidence', '')}",
-        f"- **Right to Be Heard:** {ffb.get('right_to_be_heard', '')}",
-        f"- **Late Reason Assessment:** {ffb.get('late_reason_assessment', '')}",
+        "## 3. Four-Factor Analysis",
+        sections.get("3_four_factor_analysis", ""),
         "",
-        "## 03 — Scenario Comparison",
+        "## 4. Relevant Case Authorities",
+        sections.get("4_relevant_case_authorities", ""),
+        "",
+        "## 5. Comparison of Procedural Options",
+        sections.get("5_comparison_of_procedural_options", ""),
+        "",
+        "## 6. Possible Procedural Measures",
+        sections.get("6_possible_procedural_measures", ""),
+        "",
+        "## 7. Matters Requiring Human Consideration",
+        sections.get("7_matters_requiring_human_consideration", ""),
+        "",
+        "## Tribunal Questions",
     ]
-
-    for sc in report.get("scenarios", []):
-        anchors = ", ".join(sc.get("supporting_anchors", []))
-        lines.extend([
-            f"### {sc.get('option_name', '')}",
-            f"- **Fairness Impact:** {sc.get('fairness_impact', '')}",
-            f"- **Efficiency Impact:** {sc.get('efficiency_impact', '')}",
-            f"- **Added Steps:** {sc.get('procedural_steps_added', '')}",
-            "- **Key Risks:** " + ("; ".join(sc.get("key_risks", [])) or "None noted"),
-            f"- **Supporting Anchors:** {anchors or 'See authority table'}",
-            "",
-        ])
-
-    lines.append("## 04 — Authority & Verification")
-    for auth in report.get("authorities", []):
-        lines.append(
-            f"- **{auth.get('authority', '')}** | {auth.get('relevant_provision', '')} | "
-            f"Status: *{auth.get('verification_status', '')}* | Source: {auth.get('source', '')}"
-        )
-        lines.append(f"  - Principle: {auth.get('legal_principle', '')}")
-        lines.append(f"  - Application: {auth.get('application', '')}")
-
-    lines.extend(["", "## 05 — Questions Requiring Tribunal Consideration"])
-    for idx, q in enumerate(report.get("tribunal_questions", []), start=1):
+    for idx, q in enumerate(report.get("tribunal_questions") or [], 1):
         lines.append(f"{idx}. {q}")
-
     return "\n".join(lines)
 
 
-def to_json_report(case_input: dict, report: dict) -> str:
-    return json.dumps(
-        {"case_input": case_input, "report": report},
-        ensure_ascii=False,
-        indent=2,
-    )
+def build_json_report(report: dict, payload: dict) -> str:
+    return json.dumps({"input": payload, "report": report}, indent=2, ensure_ascii=False)
