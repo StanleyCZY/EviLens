@@ -40,10 +40,12 @@ VERIFIED_AUTHORITIES = [
             "admissibility, relevance, materiality and weight of the evidence offered."
         ),
         "application": (
-            "Core framework for evaluating deadline modifications, unrequested late "
-            "filings, and evidentiary admissibility, materiality, and weight."
+            "Core framework for evaluating deadline modifications (with tribunal-set "
+            "procedural-order deadlines also engaging Art. 17(1) case-management "
+            "discretion), unrequested late filings, and evidentiary admissibility, "
+            "materiality, and weight."
         ),
-        "verification_status": "Verified (Rule text — confirm PO deadline phrasing vs Art. 17(1)/17(2))",
+        "verification_status": "Verified (Rule text)",
         "source": "https://uncitral.un.org/sites/default/files/media-documents/uncitral/en/21-07996_expedited-arbitration-e-ebook.pdf",
         "scope_type": "governing_rule",
         "applicable_rules": ["UNCITRAL"],
@@ -94,8 +96,8 @@ VERIFIED_AUTHORITIES = [
             "time extensions, and flexible evidence rules. Comparative only unless the "
             "parties agreed to LCIA Rules."
         ),
-        "verification_status": "Needs Manual Check (Cross-check exact wording vs official LCIA 2020 PDF)",
-        "source": "https://www.jura.uni-mannheim.de/media/Fakultaeten/jura/Bilder/Vis_Moot/Memoranda/LCIA_Rules_2020.pdf",
+        "verification_status": "Needs Manual Check (Cross-check exact wording on official LCIA 2020 page)",
+        "source": "https://www.lcia.org/Dispute_Resolution_Services/lcia-arbitration-rules-2020.aspx",
         "scope_type": "comparative_rule",
         "applicable_rules": ["LCIA"],
         "applicable_seats": ["ALL"],
@@ -131,17 +133,18 @@ VERIFIED_AUTHORITIES = [
         "authority": "UNCITRAL Notes on Organizing Arbitral Proceedings (2016, supplemented in 2023)",
         "relevant_provision": "Note on Documentary Evidence — Time-limits & Late Submission (para. 74)",
         "legal_principle": (
-            "Non-binding procedural checklist (2nd edition adopted 2016; supplemented "
-            "with Note 21 on early dismissal/preliminary determination in 2023). "
-            "Section covering documentary evidence addresses setting time-limits for "
-            "documentary submissions and managing the consequences of late submission."
+            "Non-binding procedural checklist (2nd edition adopted 2016; subsequently "
+            "supplemented by additional notes in 2023 and 2026). Paragraph 74 (2016 text) "
+            "provides that the arbitral tribunal may clarify the consequences of late "
+            "submissions of evidence and how it intends to deal with requests to accept "
+            "late submissions."
         ),
         "application": (
             "Non-binding practical checklist for structuring deadlines, rebuttal "
-            "windows, and hearing disruption controls. Does not create mandatory law."
+            "windows, and hearing schedule controls. Does not create mandatory law."
         ),
-        "verification_status": "Needs Manual Check (Verify exact para. 74 text in official PDF)",
-        "source": "https://uncitral.un.org/sites/default/files/2026-06/2401516_ebook_e.pdf",
+        "verification_status": "Verified (2016 Notes para. 74; check 2023/2026 supplement)",
+        "source": "https://uncitral.un.org/sites/default/files/media-documents/uncitral/en/arb-notes-2016-e.pdf",
         "scope_type": "guidance",
         "applicable_rules": ["ALL"],
         "applicable_seats": ["ALL"],
@@ -183,8 +186,8 @@ VERIFIED_AUTHORITIES = [
             "Enforcement-stage risk warning only; flags whether exclusion or lack of "
             "rebuttal opportunity could expose the eventual award to challenge."
         ),
-        "verification_status": "Needs Manual Check (Enforcement-stage reference only)",
-        "source": "https://www.newyorkconvention.org/",
+        "verification_status": "Verified (Treaty text — enforcement-stage reference only)",
+        "source": "https://uncitral.un.org/en/texts/arbitration/conventions/foreign_arbitral_awards",
         "scope_type": "enforcement",
         "applicable_rules": ["ALL"],
         "applicable_seats": ["ALL"],

@@ -1,10 +1,11 @@
 import base64
-import io
+import hashlib
 import os
+import re
 from pathlib import Path
 from dotenv import load_dotenv
 import streamlit as st
-from exporters import build_json_report, build_markdown_report
+from exporters import build_json_report, build_markdown_report, build_pdf_report
 from kb_evidence import VERIFIED_AUTHORITIES
 from prompts import CORE_PRINCIPLE, NEUTRAL_DISCLAIMER, PRODUCT_SUBTITLE, PRODUCT_TITLE
 from services import (
@@ -13,6 +14,8 @@ from services import (
     build_smart_excerpt,
     compute_delay_days,
     extract_case_fields_from_text,
+    extract_supporting_records_section,
+    extract_text_from_bytes,
     safe_text,
 )
 
@@ -28,6 +31,22 @@ def _logo_data_uri(path: Path) -> str:
         return ""
     encoded = base64.b64encode(path.read_bytes()).decode("ascii")
     return f"data:image/png;base64,{encoded}"
+
+
+def _pick_text(data: dict, *keys: str, default: str = "Not specified.") -> str:
+    if not isinstance(data, dict):
+        return default
+    for key in keys:
+        val = data.get(key)
+        if val is not None and str(val).strip():
+            return str(val).strip()
+    return default
+
+
+def _to_bytes(content) -> bytes:
+    if isinstance(content, (bytes, bytearray)):
+        return bytes(content)
+    return str(content or "").encode("utf-8")
 
 
 def _detect_default_theme_mode() -> str:
@@ -1037,6 +1056,9 @@ if "ev_theme_mode" not in st.session_state:
 if "ev_rebuttal_days_needed" not in st.session_state:
     st.session_state["ev_rebuttal_days_needed"] = 7
 
+if "ev_uploader_key_ver" not in st.session_state:
+    st.session_state["ev_uploader_key_ver"] = 0
+
 INTAKE_FIELDS = (
     "case_title",
     "stage",
@@ -1067,32 +1089,70 @@ SAMPLE_CASE = {
 }
 
 
-def extract_uploaded_text(uploaded_file) -> str:
-    name = uploaded_file.name.lower()
+AUTOFILL_EXTRA_KEYS = (
+    "hearing_date",
+    "early_extension_sought",
+    "prior_extensions",
+    "timeline_events",
+    "supporting_records_summary",
+    "narrative_vs_record_conflicts",
+    "duplicate_evidence_flags",
+)
+
+
+def _active_api_key(override_key: str | None) -> str | None:
+    val = (override_key or "").strip() or os.getenv("GEMINI_API_KEY", "").strip() or os.getenv("GOOGLE_API_KEY", "").strip()
+    return val or None
+
+
+def _upload_signature(uploaded_file) -> str:
     raw = uploaded_file.getvalue()
-    if name.endswith(".txt"):
-        return raw.decode("utf-8", errors="ignore")
-    if name.endswith(".pdf"):
-        from pypdf import PdfReader
+    digest = hashlib.sha256(raw).hexdigest()[:16]
+    return f"{uploaded_file.name}:{len(raw)}:{digest}"
 
-        reader = PdfReader(io.BytesIO(raw))
-        return "\n".join((page.extract_text() or "") for page in reader.pages)
-    if name.endswith(".docx"):
-        from docx import Document
 
-        doc = Document(io.BytesIO(raw))
-        return "\n".join(p.text for p in doc.paragraphs if p.text.strip())
-    return ""
+def _parse_int_days(value: object) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value if 0 <= value <= 90 else None
+    if isinstance(value, float):
+        iv = int(value)
+        return iv if 0 <= iv <= 90 else None
+    m = re.search(r"\d+", str(value))
+    if not m:
+        return None
+    iv = int(m.group(0))
+    return iv if 0 <= iv <= 90 else None
+
+
+def _clear_report_state() -> None:
+    st.session_state.pop("ev_report", None)
+    st.session_state.pop("ev_report_payload", None)
+
+
+def _clear_upload_state(reset_widget: bool = False) -> None:
+    st.session_state.pop("ev_doc_fit", None)
+    st.session_state.pop("ev_last_upload_sig", None)
+    st.session_state.pop("ev_uploaded_text", None)
+    st.session_state.pop("ev_uploaded_filename", None)
+    st.session_state.pop("ev_autofill_extras", None)
+    st.session_state.pop("ev_extraction_warning", None)
+    st.session_state.pop("ev_force_off_topic", None)
+    if reset_widget:
+        st.session_state["ev_uploader_key_ver"] = st.session_state.get("ev_uploader_key_ver", 0) + 1
+
+
+def extract_uploaded_text(uploaded_file) -> str:
+    return extract_text_from_bytes(uploaded_file.getvalue(), uploaded_file.name)
 
 
 def reset_form() -> None:
     for field in INTAKE_FIELDS:
         st.session_state[f"ev_{field}"] = ""
     st.session_state["ev_rebuttal_days_needed"] = 7
-    st.session_state.pop("ev_doc_fit", None)
-    st.session_state.pop("ev_last_upload_sig", None)
-    st.session_state.pop("ev_report", None)
-    st.session_state.pop("ev_force_off_topic", None)
+    _clear_upload_state(reset_widget=True)
+    _clear_report_state()
 
 
 with st.sidebar:
@@ -1172,52 +1232,87 @@ st.subheader("01 — Case & Evidence Intake")
 b1, b2, _ = st.columns([1.25, 1.25, 3.5])
 with b1:
     if st.button("Load Sample", type="primary", width="stretch"):
+        _clear_upload_state(reset_widget=True)
+        _clear_report_state()
         for k, v in SAMPLE_CASE.items():
             st.session_state[f"ev_{k}"] = v
-        st.session_state.pop("ev_doc_fit", None)
-        st.session_state.pop("ev_force_off_topic", None)
+        st.rerun()
 
 with b2:
     if st.button("Reset Form", type="secondary", width="stretch"):
         reset_form()
+        st.rerun()
 
+uploader_key = f"ev_filing_uploader_single_{st.session_state.get('ev_uploader_key_ver', 0)}"
 uploaded = st.file_uploader(
     "Filing Upload (.txt, .pdf, .docx) — 1 file max",
     type=["txt", "pdf", "docx"],
     accept_multiple_files=False,
-    key="ev_filing_uploader_single",
+    key=uploader_key,
 )
-if uploaded is not None:
+if uploaded is None:
+    if (
+        st.session_state.get("ev_last_upload_sig")
+        or st.session_state.get("ev_doc_fit")
+        or st.session_state.get("ev_uploaded_text")
+    ):
+        _clear_upload_state(reset_widget=False)
+else:
     raw_bytes = uploaded.getvalue()
-    sig = f"{uploaded.name}:{len(raw_bytes)}"
+    sig = _upload_signature(uploaded)
     if len(raw_bytes) == 0:
+        _clear_upload_state(reset_widget=False)
+        _clear_report_state()
         st.error("Uploaded file is empty (0 bytes). Check file save/sync and re-upload.")
     elif st.session_state.get("ev_last_upload_sig") != sig:
-        extracted = extract_uploaded_text(uploaded)
+        _clear_report_state()
+        st.session_state.pop("ev_force_off_topic", None)
+        st.session_state.pop("ev_autofill_extras", None)
+        st.session_state.pop("ev_extraction_warning", None)
+        st.session_state.pop("ev_doc_fit", None)
+        try:
+            extracted = extract_uploaded_text(uploaded)
+        except Exception as exc:
+            extracted = ""
+            st.error(f"Failed to read uploaded file: {exc}")
         st.session_state["ev_last_upload_sig"] = sig
+        st.session_state["ev_uploaded_text"] = extracted
+        st.session_state["ev_uploaded_filename"] = uploaded.name
         if not extracted.strip():
             st.warning("File has bytes, but no readable text could be extracted.")
         else:
-            active_key = api_key or os.getenv("GEMINI_API_KEY")
+            active_key = _active_api_key(api_key)
             fit = assess_document_relevance(extracted, api_key=active_key)
             st.session_state["ev_doc_fit"] = fit
 
-            if fit["fit_status"] == "fit":
+            if fit.get("fit_status") == "fit":
+                # Clear prior intake fields so switching files never leaks stale data
+                for field in INTAKE_FIELDS:
+                    st.session_state[f"ev_{field}"] = ""
+                st.session_state["ev_rebuttal_days_needed"] = 7
+
                 autofill = extract_case_fields_from_text(extracted, api_key=active_key)
+                if autofill.get("_extraction_warning"):
+                    st.session_state["ev_extraction_warning"] = str(autofill["_extraction_warning"])
                 for field in INTAKE_FIELDS[:-1]:
                     val = str(autofill.get(field) or "").strip()
                     if val:
                         st.session_state[f"ev_{field}"] = val
-                days = autofill.get("rebuttal_days_needed")
-                if isinstance(days, int) and 0 <= days <= 90:
+                days = _parse_int_days(autofill.get("rebuttal_days_needed"))
+                if days is not None:
                     st.session_state["ev_rebuttal_days_needed"] = days
                 st.session_state["ev_evidence_summary"] = (
                     str(autofill.get("evidence_summary") or "").strip()
                     or build_smart_excerpt(extracted, max_chars=4000)
                 )
-            elif fit["fit_status"] == "borderline_precedent":
+                st.session_state["ev_autofill_extras"] = {
+                    k: autofill.get(k)
+                    for k in AUTOFILL_EXTRA_KEYS
+                    if autofill.get(k) not in (None, "", [])
+                }
+            elif fit.get("fit_status") == "borderline_precedent":
                 st.session_state["ev_evidence_summary"] = build_smart_excerpt(
-                    extracted, max_chars=1500
+                    extracted, max_chars=4000
                 )
             else:
                 st.session_state["ev_evidence_summary"] = ""
@@ -1233,6 +1328,32 @@ if fit_info:
         )
     else:
         st.success(f"Document matches procedural scope: {fit_info['reason']}")
+
+extraction_warn = st.session_state.get("ev_extraction_warning")
+if extraction_warn:
+    st.warning(
+        f"Auto-fill encountered an issue ({extraction_warn}); full document text and supporting records "
+        "were still preserved for assessment. Please verify the intake fields below."
+    )
+
+_preview_text = st.session_state.get("ev_uploaded_text") or ""
+if uploaded is not None and _preview_text.strip():
+    _preview_supp = ""
+    try:
+        _preview_supp = extract_supporting_records_section(_preview_text) or ""
+    except Exception:
+        _preview_supp = ""
+    _supp_note = (
+        f" · Supporting records detected ({len(_preview_supp):,} chars)"
+        if _preview_supp
+        else " · No separate 'Supporting records' header detected (full text passed)"
+    )
+    st.caption(
+        f"Extracted {len(_preview_text):,} chars from "
+        f"{st.session_state.get('ev_uploaded_filename') or uploaded.name}{_supp_note}."
+    )
+    with st.expander("Preview Extracted Text & Supporting Records", expanded=False):
+        st.text(_preview_text)
 
 case_title = st.text_input("Case Title", key="ev_case_title")
 c1, c2, c3 = st.columns(3)
@@ -1272,6 +1393,27 @@ if (fit_info or {}).get("fit_status") == "off_topic":
         key="ev_force_off_topic",
     )
 
+uploaded_text = ""
+uploaded_filename = ""
+if uploaded is not None and len(uploaded.getvalue()) > 0:
+    current_sig = _upload_signature(uploaded)
+    if st.session_state.get("ev_last_upload_sig") == current_sig and "ev_uploaded_text" in st.session_state:
+        uploaded_text = st.session_state["ev_uploaded_text"]
+    else:
+        try:
+            uploaded_text = extract_uploaded_text(uploaded)
+        except Exception:
+            uploaded_text = ""
+        st.session_state["ev_last_upload_sig"] = current_sig
+        st.session_state["ev_uploaded_text"] = uploaded_text
+        st.session_state["ev_uploaded_filename"] = uploaded.name
+    uploaded_filename = st.session_state.get("ev_uploaded_filename") or uploaded.name
+
+try:
+    supporting_text = (extract_supporting_records_section(uploaded_text) or "") if uploaded_text else ""
+except Exception:
+    supporting_text = ""
+
 payload = {
     "case_title": case_title,
     "stage": stage,
@@ -1285,25 +1427,107 @@ payload = {
     "opposing_objection": opposing_objection,
     "evidence_summary": evidence_summary,
     "rebuttal_days_needed": rebuttal_days,
+    "source_filename": uploaded_filename,
+    "source_document_text": uploaded_text,
+    "document_text": uploaded_text,
+    "supporting_records_text": supporting_text,
 }
 
+if uploaded_text.strip():
+    for _ek, _ev in (st.session_state.get("ev_autofill_extras") or {}).items():
+        if _ev not in (None, "", []):
+            payload[_ek] = _ev
+
 if st.button("Run Neutral Assessment", type="primary", disabled=not allow_run, width="stretch"):
-    try:
-        with st.spinner("Running neutral procedural assessment..."):
-            st.session_state["ev_report"] = analyze_late_evidence(payload, api_key=api_key)
-    except Exception as exc:
-        st.error(str(exc))
+    if not any([case_title.strip(), late_reason.strip(), evidence_summary.strip(), uploaded_text.strip()]):
+        st.warning("Please upload a filing, click Load Sample, or enter case details before running the assessment.")
+    else:
+        try:
+            with st.spinner("Running neutral procedural assessment..."):
+                active_key = _active_api_key(api_key)
+                st.session_state["ev_report"] = analyze_late_evidence(payload, api_key=active_key)
+                st.session_state["ev_report_payload"] = dict(payload)
+        except Exception as exc:
+            st.error(str(exc))
 
 report = st.session_state.get("ev_report")
 if report:
     st.subheader("02 — Four-Factor Procedural Analysis")
-    pos = report["party_positions"]
+    tt_info = report.get("timetable_conflict") or {}
+    if tt_info.get("has_hearing_conflict"):
+        st.warning(safe_text(tt_info.get("summary") or ""))
+
+    db_info = report.get("delay_breakdown") or {}
+    if db_info.get("total_delay_days") is not None:
+        seg_rows_html = ""
+        for _seg in db_info.get("segments") or []:
+            seg_rows_html += (
+                f"<li><strong>{safe_text(_seg.get('start_date', ''))} &rarr; {safe_text(_seg.get('end_date', ''))} "
+                f"({safe_text(_seg.get('days', 0))}d · {safe_text(str(_seg.get('status', '')).replace('_', ' ').title())}):</strong> "
+                f"{safe_text(_seg.get('label', ''))} — <em>{safe_text(_seg.get('evidence_ref', ''))}</em></li>"
+            )
+        seg_list_html = (
+            f'<ul style="margin:8px 0 0 0;padding-left:18px;">{seg_rows_html}</ul>'
+            if seg_rows_html
+            else ""
+        )
+        conflicts_list = report.get("narrative_vs_record_conflicts") or []
+        dups_list = report.get("duplicate_evidence_flags") or []
+        flags_html = ""
+        if conflicts_list:
+            flags_html += (
+                '<div class="ev-auth-meta" style="margin-top:8px;"><strong>Narrative vs. Record Conflicts:</strong> '
+                + " | ".join(safe_text(c) for c in conflicts_list)
+                + "</div>"
+            )
+        if dups_list:
+            flags_html += (
+                '<div class="ev-auth-meta" style="margin-top:4px;"><strong>Duplicate Evidence Flags:</strong> '
+                + " | ".join(safe_text(d) for d in dups_list)
+                + "</div>"
+            )
+        st.markdown(
+            f"""
+            <div class="ev-card">
+                <div class="ev-card-title">Delay Breakdown &amp; Record Grounding</div>
+                <div class="ev-auth-meta">
+                    <strong>Total Delay:</strong> {safe_text(db_info.get('total_delay_days'))}d &nbsp;|&nbsp;
+                    <strong>Explained:</strong> {safe_text(db_info.get('explained_days', 0))}d &nbsp;|&nbsp;
+                    <strong>Needs Review:</strong> {safe_text(db_info.get('needs_review_days', 0))}d &nbsp;|&nbsp;
+                    <strong>Unexplained / Unverified:</strong> {safe_text(db_info.get('unexplained_days', 0))}d &nbsp;|&nbsp;
+                    <strong>Prior Ext.:</strong> {safe_text(db_info.get('prior_extensions_days', 0))}d
+                </div>
+                <div class="ev-auth-meta">{seg_list_html}</div>
+                {flags_html}
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    pos = report.get("party_positions") or {}
+    _rep_payload = st.session_state.get("ev_report_payload") or payload
+    _sub_lbl = str(_rep_payload.get("submitting_party") or "").strip()
+    _opp_lbl = str(_rep_payload.get("opposing_party") or "").strip()
+    if not _opp_lbl and _sub_lbl:
+        _sl = _sub_lbl.lower()
+        _sc = re.sub(r"\s*\((?:claimant|respondent)\)\s*", "", _sl, flags=re.IGNORECASE).strip()
+        _orole = "Respondent" if "claimant" in _sl else ("Claimant" if "respondent" in _sl else "")
+        _ct_h = re.split(r"\s+[—–-]\s+", str(_rep_payload.get("case_title") or ""), maxsplit=1)[0]
+        _vs = re.split(r"\s+(?:v\.?|vs\.?)\s+", _ct_h, maxsplit=1, flags=re.IGNORECASE)
+        if len(_vs) == 2:
+            if _sc and _sc in _vs[0].lower():
+                _opp_lbl = f"{_vs[1].strip()} ({_orole})" if _orole and _orole.lower() not in _vs[1].lower() else _vs[1].strip()
+            elif _sc and _sc in _vs[1].lower():
+                _opp_lbl = f"{_vs[0].strip()} ({_orole})" if _orole and _orole.lower() not in _vs[0].lower() else _vs[0].strip()
+        if not _opp_lbl:
+            _opp_lbl = _orole
+    _p1_title = f"Submitting Party: {safe_text(_sub_lbl)}" if _sub_lbl else "Submitting Party (Strongest Framing)"
+    _p2_title = f"Opposing Party: {safe_text(_opp_lbl)}" if _opp_lbl else "Opposing Party (Strongest Framing)"
     p1, p2 = st.columns(2)
     p1.markdown(
         f"""
         <div class="ev-card">
-            <div class="ev-card-title">Submitting Party (Strongest Framing)</div>
-            <div class="ev-auth-meta">{safe_text(pos['submitting_party_strongest_case'])}</div>
+            <div class="ev-card-title">{_p1_title}</div>
+            <div class="ev-auth-meta">{safe_text(_pick_text(pos, "submitting_party_strongest_case"))}</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1311,20 +1535,20 @@ if report:
     p2.markdown(
         f"""
         <div class="ev-card">
-            <div class="ev-card-title">Opposing Party (Strongest Framing)</div>
-            <div class="ev-auth-meta">{safe_text(pos['opposing_party_strongest_case'])}</div>
+            <div class="ev-card-title">{_p2_title}</div>
+            <div class="ev-auth-meta">{safe_text(_pick_text(pos, "opposing_party_strongest_case"))}</div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    ffb = report["four_factor_balance"]
+    ffb = report.get("four_factor_balance") or {}
     f1, f2 = st.columns(2)
     f1.markdown(
         f"""
         <div class="ev-card">
             <div class="ev-card-title">1. Reason for Delay</div>
-            <div class="ev-auth-meta">{safe_text(ffb['reason_for_delay'])}</div>
+            <div class="ev-auth-meta">{safe_text(_pick_text(ffb, "reason_for_delay", "late_reason_assessment"))}</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1333,7 +1557,7 @@ if report:
         f"""
         <div class="ev-card">
             <div class="ev-card-title">2. Relevance &amp; Materiality</div>
-            <div class="ev-auth-meta">{safe_text(ffb['relevance_and_materiality'])}</div>
+            <div class="ev-auth-meta">{safe_text(_pick_text(ffb, "relevance_and_materiality", "relevance_of_evidence"))}</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1343,7 +1567,7 @@ if report:
         f"""
         <div class="ev-card">
             <div class="ev-card-title">3. Prejudice &amp; Right to Be Heard</div>
-            <div class="ev-auth-meta">{safe_text(ffb['prejudice_and_right_to_be_heard'])}</div>
+            <div class="ev-auth-meta">{safe_text(_pick_text(ffb, "prejudice_and_right_to_be_heard", "right_to_be_heard", "procedural_fairness"))}</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1352,7 +1576,7 @@ if report:
         f"""
         <div class="ev-card">
             <div class="ev-card-title">4. Procedural Efficiency</div>
-            <div class="ev-auth-meta">{safe_text(ffb['procedural_efficiency'])}</div>
+            <div class="ev-auth-meta">{safe_text(_pick_text(ffb, "procedural_efficiency", "efficiency"))}</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1364,25 +1588,27 @@ if report:
         parts = ['<div class="ev-matrix-grid">']
         for sc in scenarios:
             parts.append(
-                f'<div class="ev-matrix-head">{safe_text(sc.get("option_name", ""))}</div>'
+                f'<div class="ev-matrix-head">{safe_text(_pick_text(sc, "option_name", default="Procedural Option"))}</div>'
             )
 
         field_specs = [
-            ("Measures", "recommended_measures"),
-            ("Fairness", "fairness_impact"),
-            ("Efficiency", "efficiency_impact"),
-            ("Party Rights", "party_rights_impact"),
-            ("Additional Steps", "additional_procedural_steps"),
+            ("Measures", ("recommended_measures",)),
+            ("Fairness", ("fairness_impact",)),
+            ("Efficiency", ("efficiency_impact",)),
+            ("Party Rights", ("party_rights_impact",)),
+            ("Additional Steps", ("additional_procedural_steps", "procedural_steps_added")),
         ]
-        for label, key in field_specs:
+        for label, keys in field_specs:
             for sc in scenarios:
-                val = safe_text(sc.get(key, ""))
+                val = safe_text(_pick_text(sc, *keys))
                 parts.append(
                     f'<div class="ev-matrix-cell"><strong>{label}:</strong> {val}</div>'
                 )
 
         for sc in scenarios:
             risks = sc.get("key_risks") or []
+            if isinstance(risks, str):
+                risks = [risks] if risks.strip() else []
             if risks:
                 items = "".join(f"<li>Risk: {safe_text(r)}</li>" for r in risks)
                 risk_html = f"<ul>{items}</ul>"
@@ -1392,10 +1618,19 @@ if report:
 
         for sc in scenarios:
             mapping = sc.get("exact_authority_mapping") or {}
-            finding = safe_text(mapping.get("legal_finding", ""))
-            authority = safe_text(mapping.get("supporting_authority", ""))
-            explanation = safe_text(mapping.get("ai_explanation", ""))
-            note = safe_text(mapping.get("verification_note", ""))
+            anchors = sc.get("supporting_anchors") or []
+            anchor_fallback = (
+                ", ".join(str(a).strip() for a in anchors if str(a).strip())
+                if isinstance(anchors, list)
+                else str(anchors).strip()
+            )
+            finding = safe_text(_pick_text(mapping, "legal_finding"))
+            authority = safe_text(
+                _pick_text(mapping, "supporting_authority", default=anchor_fallback or "Not specified.")
+            )
+            explanation = safe_text(_pick_text(mapping, "ai_explanation"))
+            note = safe_text(_pick_text(mapping, "verification_note", default=""))
+            note_html = f'<div style="margin-top:6px;opacity:0.85;">{note}</div>' if note else ""
             auth_html = (
                 '<div class="ev-matrix-cell ev-matrix-auth">'
                 '<div class="ev-matrix-auth-title">Exact Legal Authority</div>'
@@ -1403,7 +1638,7 @@ if report:
                 f"<div><strong>Finding:</strong> {finding}</div>"
                 f"<div><strong>Authority:</strong> {authority}</div>"
                 f"<div><strong>Explanation:</strong> {explanation}</div>"
-                f'<div style="margin-top:6px;opacity:0.85;">{note}</div>'
+                f"{note_html}"
                 "</div>"
                 "</div>"
             )
@@ -1413,7 +1648,7 @@ if report:
         st.markdown("".join(parts), unsafe_allow_html=True)
 
     st.subheader("04 — Authority & Verification")
-    for auth in report["authorities"]:
+    for auth in report.get("authorities") or []:
         status = str(auth.get("verification_status") or "Needs Manual Check")
         is_manual = "manual" in status.lower() or "check" in status.lower()
         card_cls = "ev-auth-card manual" if is_manual else "ev-auth-card"
@@ -1442,7 +1677,7 @@ if report:
         )
 
     st.subheader("05 — Tribunal Assessment Report")
-    for idx, q in enumerate(report["tribunal_questions"], 1):
+    for idx, q in enumerate(report.get("tribunal_questions") or [], 1):
         st.markdown(f"{idx}. {q}")
 
     sections = report.get("report_sections") or {}
@@ -1450,7 +1685,7 @@ if report:
         ("1_case_background", "1. Case Background"),
         ("2_applicable_arbitration_rules", "2. Applicable Arbitration Rules"),
         ("3_four_factor_analysis", "3. Four-Factor Analysis"),
-        ("4_relevant_case_authorities", "4. Relevant Case Authorities"),
+        ("4_relevant_case_authorities", "4. Relevant Legal Authorities"),
         ("5_comparison_of_procedural_options", "5. Comparison of Procedural Options"),
         ("6_possible_procedural_measures", "6. Possible Procedural Measures"),
         ("7_matters_requiring_human_consideration", "7. Matters Requiring Human Consideration"),
@@ -1458,16 +1693,47 @@ if report:
     with st.expander("Preview Full 7-Section Assessment Report", expanded=True):
         for key, label in section_titles:
             st.markdown(f"**{label}**")
-            st.write(sections.get(key, ""))
+            st.write(sections.get(key) or "Not provided in this report.")
 
-    md_bytes = build_markdown_report(report, payload).encode("utf-8")
-    json_bytes = build_json_report(report, payload).encode("utf-8")
-    e1, e2 = st.columns(2)
+    export_payload = st.session_state.get("ev_report_payload") or payload
+    md_bytes = _to_bytes(build_markdown_report(report, export_payload))
+    json_bytes = _to_bytes(build_json_report(report, export_payload))
+
+    pdf_bytes = None
+    pdf_error = None
+    try:
+        pdf_bytes = _to_bytes(build_pdf_report(report, export_payload))
+    except Exception as exc:
+        pdf_error = str(exc)
+
+    e1, e2, e3 = st.columns(3)
     e1.download_button(
-        "Download Markdown Report", md_bytes, "evilens_report.md", width="stretch"
+        "Download Markdown Report",
+        data=md_bytes,
+        file_name="evilens_report.md",
+        mime="text/markdown",
+        key="ev_dl_md",
+        width="stretch",
     )
     e2.download_button(
-        "Download JSON Report", json_bytes, "evilens_report.json", width="stretch"
+        "Download JSON Report",
+        data=json_bytes,
+        file_name="evilens_report.json",
+        mime="application/json",
+        key="ev_dl_json",
+        width="stretch",
     )
+    if pdf_bytes is not None:
+        e3.download_button(
+            "Download PDF Report",
+            data=pdf_bytes,
+            file_name="evilens_report.pdf",
+            mime="application/pdf",
+            key="ev_dl_pdf",
+            width="stretch",
+        )
+    else:
+        e3.button("PDF Unavailable", disabled=True, width="stretch")
+        st.error(f"PDF export failed: {pdf_error}")
 
 st.caption(NEUTRAL_DISCLAIMER)

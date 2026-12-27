@@ -40,6 +40,7 @@ Strict neutrality & anti-hallucination rules:
 5. First articulate the strongest neutral framing of BOTH sides' positions before the four-factor balance.
 6. Keep New York Convention Article V(1)(b) strictly framed as a downstream recognition/enforcement risk, never as a direct evidentiary exclusion power.
 7. Do NOT fabricate case citations or docket numbers. Only reference authorities grounded in the provided list; mark any external/case point as needing manual verification.
+8. Label any hypothetical procedural deadlines not explicitly stated in the case record (e.g., 48-hour cure window, 7-day reply if unrequested) as "(illustrative)", use neutral "schedule impact" phrasing rather than loaded "disruption" wording, and do not repeat baseline tribunal questions near-verbatim.
 
 Reference Authorities:
 {authorities_json}
