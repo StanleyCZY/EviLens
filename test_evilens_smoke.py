@@ -1,4 +1,5 @@
 import os
+import pytest
 from dotenv import load_dotenv
 
 from exporters import to_json_report, to_markdown_report
@@ -55,19 +56,20 @@ def test_offline_normalization_and_export():
     assert "Not provided" not in normalized["party_positions"]["opposing_party_strongest_case"]
     assert len(normalized["tribunal_questions"]) >= 5
     assert normalized["authorities"][0]["source"].startswith("https://")
-    assert "Manual" in normalized["authorities"][0]["verification_status"]
+    nyc = next(a for a in normalized["authorities"] if "New York Convention" in a["authority"])
+    assert "enforcement" in nyc["verification_status"].lower() or "manual" in nyc["verification_status"].lower()
 
     md = to_markdown_report(SAMPLE_PAYLOAD, normalized)
     js = to_json_report(SAMPLE_PAYLOAD, normalized)
-    assert "## 05 — Questions Requiring Tribunal Consideration" in md
+    assert "Executive Summary" in md
+    assert "Questions for Tribunal Deliberation" in md
     assert '"party_positions"' in js
     print("[PASS] Offline normalization & export checks passed.")
 
 
 def test_live_api_if_configured():
     if not os.getenv("GEMINI_API_KEY"):
-        print("[SKIP] GEMINI_API_KEY not found; skipping live API smoke test.")
-        return
+        pytest.skip("GEMINI_API_KEY not configured; live API smoke test not run.")
     report = analyze_late_evidence(SAMPLE_PAYLOAD)
     assert report["party_positions"]["submitting_party_strongest_case"]
     assert report["party_positions"]["opposing_party_strongest_case"]
@@ -77,5 +79,4 @@ def test_live_api_if_configured():
 
 
 if __name__ == "__main__":
-    test_offline_normalization_and_export()
-    test_live_api_if_configured()
+    raise SystemExit(pytest.main([__file__, "-q"]))

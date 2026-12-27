@@ -1,6 +1,6 @@
 """Knowledge base of procedural authorities for EviLens v2.0."""
 
-KB_VERSION = "2.0.0"
+KB_VERSION = "2.1.1"
 
 VERIFIED_AUTHORITIES = [
     {
@@ -69,8 +69,8 @@ VERIFIED_AUTHORITIES = [
             "Seat-level statutory framework for Singapore-seated arbitrations governing "
             "equality/opportunity to present a case and evidentiary discretion."
         ),
-        "verification_status": "Verified (Statute — First Schedule)",
-        "source": "https://sso.agc.gov.sg/act/iaa1994?ProvIds=Sc1-",
+        "verification_status": "Verified (Official 31 Dec 2021 revision — First Schedule; confirm applicable version)",
+        "source": "https://sso.agc.gov.sg/Act-Rev/IAA1994/Published/20211231?DocDate=20211231&ViewType=Pdf&_=20261109185100#page=45",
         "scope_type": "seat_statute",
         "applicable_rules": ["ALL"],
         "applicable_seats": ["Singapore"],
@@ -96,7 +96,7 @@ VERIFIED_AUTHORITIES = [
             "time extensions, and flexible evidence rules. Comparative only unless the "
             "parties agreed to LCIA Rules."
         ),
-        "verification_status": "Needs Manual Check (Cross-check exact wording on official LCIA 2020 page)",
+        "verification_status": "Verified (Official LCIA 2020 rule text; applicability separate)",
         "source": "https://www.lcia.org/Dispute_Resolution_Services/lcia-arbitration-rules-2020.aspx",
         "scope_type": "comparative_rule",
         "applicable_rules": ["LCIA"],
@@ -133,18 +133,17 @@ VERIFIED_AUTHORITIES = [
         "authority": "UNCITRAL Notes on Organizing Arbitral Proceedings (2016, supplemented in 2023)",
         "relevant_provision": "Note on Documentary Evidence — Time-limits & Late Submission (para. 74)",
         "legal_principle": (
-            "Non-binding procedural checklist (2nd edition adopted 2016; subsequently "
-            "supplemented by additional notes in 2023 and 2026). Paragraph 74 (2016 text) "
-            "provides that the arbitral tribunal may clarify the consequences of late "
-            "submissions of evidence and how it intends to deal with requests to accept "
-            "late submissions."
+            "Paragraph 74 of the 2016 Notes, retained in the 2023 consolidated version, "
+            "addresses explanations for lateness, efficiency gained by refusal, the value "
+            "of accepting evidence, and party interests including opportunities for comment "
+            "or responsive evidence. The Notes provide guidance, not a binding rule."
         ),
         "application": (
             "Non-binding practical checklist for structuring deadlines, rebuttal "
             "windows, and hearing schedule controls. Does not create mandatory law."
         ),
-        "verification_status": "Verified (2016 Notes para. 74; check 2023/2026 supplement)",
-        "source": "https://uncitral.un.org/sites/default/files/media-documents/uncitral/en/arb-notes-2016-e.pdf",
+        "verification_status": "Verified (2016 para. 74 in official 2023 consolidated text)",
+        "source": "https://uncitral.un.org/sites/default/files/media-documents/uncitral/en/notes-on-organizing-arbitral-proceedings-2023.pdf#page=33",
         "scope_type": "guidance",
         "applicable_rules": ["ALL"],
         "applicable_seats": ["ALL"],
@@ -154,7 +153,7 @@ VERIFIED_AUTHORITIES = [
         "id": "sgca_2020_12_china_machine",
         "short_title": "China Machine v Jaguar [2020] SGCA 12",
         "authority": "China Machine New Energy Corp v Jaguar Energy Guatemala LLC [2020] SGCA 12",
-        "relevant_provision": "Due process, fair opportunity & procedural discretion",
+        "relevant_provision": "Judgment [96]–[98], [104(a)–(d)] (due process and supervisory review)",
         "legal_principle": (
             "Requirements of natural justice are context-sensitive; courts review "
             "whether a fair-minded tribunal could reasonably adopt the procedural "
@@ -164,8 +163,8 @@ VERIFIED_AUTHORITIES = [
             "Contextual case-law benchmark (especially relevant to Singapore-seated "
             "arbitrations) for assessing prejudice, prior extensions, and proportionality."
         ),
-        "verification_status": "Verified (Case citation)",
-        "source": "https://www.elitigation.sg/gd/s/2020_SGCA_12",
+        "verification_status": "Verified (Official judgment, paras. 96–98 and 104)",
+        "source": "https://www.elitigation.sg/gdviewer/s/2020_SGCA_12",
         "scope_type": "case_law",
         "applicable_rules": ["ALL"],
         "applicable_seats": ["Singapore"],
@@ -187,13 +186,34 @@ VERIFIED_AUTHORITIES = [
             "rebuttal opportunity could expose the eventual award to challenge."
         ),
         "verification_status": "Verified (Treaty text — enforcement-stage reference only)",
-        "source": "https://uncitral.un.org/en/texts/arbitration/conventions/foreign_arbitral_awards",
+        "source": "https://uncitral.un.org/sites/default/files/media-documents/EN/Texts/UNCITRAL/Arbitration/new-york-convention-e.pdf#page=15",
         "scope_type": "enforcement",
         "applicable_rules": ["ALL"],
         "applicable_seats": ["ALL"],
         "binding_status": "Downstream enforcement-stage risk warning only",
     },
 ]
+
+# Short, verbatim anchors from the official texts. Open the provision link for the
+# complete source and surrounding context. Verification covers source/locator,
+# not the case's legal applicability or the correctness of a tribunal outcome.
+_SOURCE_ANCHORS = {
+    "uncitral_2021_art_17_1": ("Article 17(1)", "reasonable opportunity of presenting its case", "#page=22"),
+    "uncitral_2021_art_17_2_27_4": ("Article 27(4)", "admissibility, relevance, materiality and weight of the evidence offered", "#page=28"),
+    "sg_iaa_1994_sch1_art_18_19_2": ("First Schedule, Article 18", "a full opportunity of presenting his case", ""),
+    "lcia_2020_art_14_22": ("Article 14.4", "joint proposals for the conduct of their arbitration", ""),
+    "iba_2020_art_9": ("Article 9.2(g)", "procedural economy, proportionality, fairness or equality", "#page=24"),
+    "uncitral_notes_2016_2023_p74": ("Paragraph 74", "provide reasons for the delay", ""),
+    "sgca_2020_12_china_machine": ("Paragraph 98", "reasonable and fair-minded tribunal", ""),
+    "nyc_1958_art_v_1_b": ("Article V(1)(b)", "unable to present his case", ""),
+}
+for _entry in VERIFIED_AUTHORITIES:
+    _locator, _excerpt, _fragment = _SOURCE_ANCHORS[_entry["id"]]
+    _entry["excerpt_locator"] = _locator
+    _entry["authority_excerpt"] = _excerpt
+    _entry["source_verified_on"] = "2026-12-27"
+    if _fragment:
+        _entry["source"] = _entry["source"].split("#", 1)[0] + _fragment
 
 # Backward-compatibility alias for older modules/imports
 EVIDENCE_AUTHORITIES = VERIFIED_AUTHORITIES
@@ -216,21 +236,29 @@ def get_authority_applicability(
     seat_match = "ALL" in seat_targets or any(t in seat_lower for t in seat_targets)
 
     if scope_type == "governing_rule":
+        if not rules_upper.strip():
+            return {"tier": "Applicability Unconfirmed — Rules Not Supplied", "is_primary": False}
         if rule_match:
             return {"tier": "Direct / Core Applicable", "is_primary": True}
         return {"tier": "Comparative Reference Only", "is_primary": False}
 
     if scope_type == "seat_statute":
+        if not seat_lower:
+            return {"tier": "Applicability Unconfirmed — Seat Not Supplied", "is_primary": False}
         if seat_match:
             return {"tier": "Direct / Seat Law (Lex Arbitri)", "is_primary": True}
         return {"tier": "Comparative Reference Only", "is_primary": False}
 
     if scope_type == "comparative_rule":
+        if not rules_upper.strip():
+            return {"tier": "Applicability Unconfirmed — Rules Not Supplied", "is_primary": False}
         if rule_match:
             return {"tier": "Direct / Core Applicable", "is_primary": True}
         return {"tier": "Comparative Reference Only", "is_primary": False}
 
     if scope_type == "case_law":
+        if not seat_lower:
+            return {"tier": "Applicability Unconfirmed — Seat Not Supplied", "is_primary": False}
         if seat_match:
             return {"tier": "Supporting Case Law (Seat)", "is_primary": True}
         return {"tier": "Persuasive / Comparative Case Law", "is_primary": False}

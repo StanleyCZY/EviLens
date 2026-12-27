@@ -7,6 +7,7 @@ import json
 import os
 import re
 from xml.sax.saxutils import escape as xml_escape
+from evidence_review import executive_summary
 
 from reportlab.graphics.shapes import Drawing, Rect, String
 from reportlab.lib import colors
@@ -290,7 +291,7 @@ def _is_blank(value: object) -> bool:
 
 
 def _non_blank(value: object, fallback: str) -> str:
-    if _is_blank(value):
+    if isinstance(value, (bool, dict, list, tuple, set)) or _is_blank(value):
         return fallback
     return _normalize_citation(re.sub(r"\s+", " ", str(value)).strip())
 
@@ -381,6 +382,8 @@ def _normalize_grounding_audit(audit: object) -> list[tuple[str, str]]:
     rows: list[tuple[str, str]] = []
     if isinstance(audit, dict):
         for k, v in audit.items():
+            if k not in ("conflict_warnings", "delay_warnings"):
+                continue
             if v is None or (isinstance(v, (list, tuple, dict, set)) and len(v) == 0):
                 continue
             formatted = _format_audit_value(v)
@@ -547,6 +550,7 @@ def _extract_bundle(report: dict, payload: dict) -> dict:
                 "rating": rating,
                 "finding": finding,
                 "evidence_refs": refs_text,
+                "evidence_reference_ids": det.get("evidence_reference_ids") or [],
                 "risk_gap": risk_gap,
             })
 
@@ -574,6 +578,9 @@ def _extract_bundle(report: dict, payload: dict) -> dict:
             "binding_status": _non_blank(a.get("binding_status"), "Check applicability to rules and seat"),
             "verification_status": _non_blank(a.get("verification_status"), "Needs Manual Check"),
             "legal_principle": _non_blank(a.get("legal_principle"), "Governing or contextual procedural principle."),
+            "authority_excerpt": str(a.get("authority_excerpt") or ""),
+            "excerpt_locator": str(a.get("excerpt_locator") or ""),
+            "source_verified_on": str(a.get("source_verified_on") or ""),
             "application_to_case": app_case,
             "procedural_direction": direction,
             "source": _safe_url(a.get("source")),
@@ -745,6 +752,12 @@ def _extract_bundle(report: dict, payload: dict) -> dict:
     )
 
     return {
+        "executive_summary": report.get("executive_summary") or executive_summary(report),
+        "assessment_date": _non_blank(report.get("assessment_date"), "Not specified"),
+        "assessment_mode": _non_blank(report.get("assessment_mode"), "Not specified"),
+        "rebuttal_requested_by": _non_blank(report.get("rebuttal_requested_by"), "Requester not confirmed"),
+        "evidence_reference_index": report.get("evidence_references") or {},
+        "human_review": report.get("human_review") or {},
         "product_title": _non_blank(report.get("product_title"), "EviLens — Arbitral Procedural Decision-Support"),
         "core_principle": _non_blank(
             report.get("core_principle"),
@@ -844,10 +857,17 @@ def build_markdown_report(report: dict, payload: dict) -> str:
         "",
         f"> {b['core_principle']}",
         "",
+        "## Executive Summary",
+        f"- **Assessment Date:** {b['assessment_date']} | **Mode:** {b['assessment_mode']}",
+        delay_line,
+        f"- **Record Conflict:** {b['executive_summary']['record_conflict']}",
+        f"- **Hearing Conflict:** {b['executive_summary']['hearing_conflict']}",
+        f"- **Rebuttal Requested By:** {b['rebuttal_requested_by']}",
+        *["- " + f for f in b["executive_summary"]["key_findings"]],
+        "",
         f"- **Case Title:** {b['case_title']}",
         f"- **Stage / Submitting Party:** {b['stage']} / {b['submitting_party']}",
         f"- **Operative Deadline / Actual Filing:** {b['operative_deadline']} / {b['actual_submission_date']}",
-        delay_line,
         f"- **Rules / Seat:** {b['rules']} / {b['seat']}",
         f"- **Rebuttal Window Requested:** {b['rebuttal_label']}",
         f"- **Early Extension Sought:** {b['early_extension_label']}",
@@ -864,8 +884,11 @@ def build_markdown_report(report: dict, payload: dict) -> str:
     if b["evidence_summary"]:
         lines.extend(["", f"**Evidence Summary:** {b['evidence_summary']}"])
 
-    if tt.get("hearing_date"):
+    if tt:
         lines.extend(["", f"**Hearing Timetable Check:** {tt.get('summary', '')}"])
+
+    def _md_refs(ids, fallback):
+        return ", ".join(f"[{rid}](#{rid.lower()})" for rid in ids if rid in b["evidence_reference_index"]) or _md_cell(fallback)
 
     if b["segments"]:
         lines.extend([
@@ -880,14 +903,14 @@ def build_markdown_report(report: dict, payload: dict) -> str:
                 f"| {_md_cell(seg.get('days', 0), '0')} "
                 f"| {_md_cell(str(seg.get('status', '')).replace('_', ' ').title())} "
                 f"| {_md_cell(seg.get('label'))} "
-                f"| {_md_cell(seg.get('evidence_ref'))} "
+                f"| {_md_refs([r['id'] for r in seg.get('evidence_references', [])], seg.get('evidence_ref'))} "
                 f"| {_md_cell(seg.get('assessment_note'), 'Review record.')} |"
             )
 
     if b["prior_extensions"]:
         lines.extend([
             "",
-            "### Prior Extensions Covering the Same Evidence",
+            "### Recorded Prior Extensions (Separate from Current Delay)",
             "| Order | From | To | Days | Note |",
             "| :--- | :---: | :---: | :---: | :--- |",
         ])
@@ -942,7 +965,7 @@ def build_markdown_report(report: dict, payload: dict) -> str:
         "---",
         "",
         "## 3. Four-Factor Balancing Analysis",
-        b["sections"]["3_four_factor_analysis"],
+        "The four findings below distinguish recorded facts, evidence references and matters requiring tribunal consideration." if b["factors"] else b["sections"]["3_four_factor_analysis"],
     ])
     if b["factors"]:
         lines.extend([
@@ -953,7 +976,7 @@ def build_markdown_report(report: dict, payload: dict) -> str:
         for f in b["factors"]:
             lines.append(
                 f"| {_md_cell(f['label'])} | {_md_cell(f['rating'])} "
-                f"| {_md_cell(f['finding'])} | {_md_cell(f['evidence_refs'])} | {_md_cell(f['risk_gap'])} |"
+                f"| {_md_cell(f['finding'])} | {_md_refs(f['evidence_reference_ids'], f['evidence_refs'])} | {_md_cell(f['risk_gap'])} |"
             )
 
     lines.extend([
@@ -961,7 +984,7 @@ def build_markdown_report(report: dict, payload: dict) -> str:
         "---",
         "",
         "## 4. Relevant Legal Authorities & Case-Specific Application",
-        b["sections"]["4_relevant_case_authorities"],
+        "The case-specific applications below distinguish governing law, contextual guidance and downstream enforcement risk." if b["authorities"] else b["sections"]["4_relevant_case_authorities"],
     ])
     for idx, a in enumerate(b["authorities"], 1):
         lines.extend([
@@ -970,7 +993,9 @@ def build_markdown_report(report: dict, payload: dict) -> str:
             f"- **Authority & Provision:** {a['authority']} — {a['relevant_provision']}",
             f"- **Applicability Tier:** {a['applicability_tier']} ({a['binding_status']})",
             f"- **Verification Status:** {a['verification_status']}",
-            f"- **Legal Principle:** {a['legal_principle']}",
+            f"- **Legal Principle (summary):** {a['legal_principle']}",
+            f"- **Source excerpt ({a['excerpt_locator']}):** {a['authority_excerpt']}" if a['authority_excerpt'] else "- **Source excerpt:** Consult full official text.",
+            f"- **Source verification date:** {a['source_verified_on'] or 'Not separately recorded'} (source and provision, not a legal decision)",
             f"- **Application to This Case:** {a['application_to_case']}",
             f"- **Procedural Direction:** {a['procedural_direction']}",
         ])
@@ -982,7 +1007,7 @@ def build_markdown_report(report: dict, payload: dict) -> str:
         "---",
         "",
         "## 5. Comparison of Procedural Options (Neutral, Unranked)",
-        b["sections"]["5_comparison_of_procedural_options"],
+        "The following unranked comparison sets out competing party rights, potential schedule impacts and concrete procedural steps." if b["scenarios"] else b["sections"]["5_comparison_of_procedural_options"],
     ])
     if b["scenarios"]:
         sep_cols = "| :--- | " + " | ".join(":---" for _ in b["scenarios"]) + " |"
@@ -1042,6 +1067,16 @@ def build_markdown_report(report: dict, payload: dict) -> str:
         for idx, q in enumerate(b["questions"], 1):
             lines.append(f"{idx}. {q}")
 
+    if b["human_review"]:
+        r = b["human_review"]
+        lines.extend(["", "## Human Review — separate from AI baseline", f"Reviewer: {r['reviewer']} | {r['reviewed_at']}", r["note"],
+                      "Reviewed totals: " + ", ".join(f"{k.replace('_', ' ').title()}: {v} days" for k, v in r["reviewed_totals"].items())])
+        for d in r["decisions"]:
+            lines.append(f"- {d['start_date']} to {d['end_date']}: {d['original_status']} → {d['reviewed_status']} — {d['remark']}")
+    if b["evidence_reference_index"]:
+        lines.extend(["", "## Evidence Reference Appendix", "Exact extracted quotations; verify the original documents independently."])
+        for ref_id, ref in b["evidence_reference_index"].items():
+            lines.extend(["", f"### {ref_id}", f"Source: {ref['filename']} — {ref['source'].replace('_', ' ')}", *["> " + line for line in ref["quote"].splitlines()]])
     lines.extend(["", f"> *{b['disclaimer']}*"])
     return "\n".join(lines)
 
@@ -1341,6 +1376,32 @@ def build_pdf_report(report: dict, payload: dict) -> bytes:
     story.append(principle_tbl)
     story.append(Spacer(1, 7))
 
+    summary = b["executive_summary"]
+    story.extend(_sec_heading("Executive Summary"))
+    def _d(v):
+        return "Unknown" if v is None else f"{max(0, v)} days"
+    summary_rows = [
+        [_p("Assessment Date / Mode", s_small_b), _p(f"{b['assessment_date']} / {b['assessment_mode'].title()}", s_small)],
+        [_p("Delay classification (AI baseline)", s_small_b), _p(f"Total: {_d(summary.get('total_delay_days'))} | Explained: {_d(summary.get('explained_days'))} | Needs review: {_d(summary.get('needs_review_days'))} | Unexplained: {_d(summary.get('unexplained_days'))}", s_small)],
+        [_p("Record Conflict", s_small_b), _p(summary["record_conflict"], s_small)],
+        [_p("Hearing Conflict", s_small_b), _p(summary["hearing_conflict"], s_small)],
+        [_p("Rebuttal Requested By", s_small_b), _p(b["rebuttal_requested_by"], s_small)],
+    ]
+    summary_tbl = Table(summary_rows, colWidths=[145, content_w-145])
+    summary_tbl.setStyle(TableStyle([
+        ("BACKGROUND",(0,0),(0,-1),LIGHT_BG), ("GRID",(0,0),(-1,-1),0.4,BORDER_COLOR),
+        ("VALIGN",(0,0),(-1,-1),"TOP"), ("TOPPADDING",(0,0),(-1,-1),5),
+        ("BOTTOMPADDING",(0,0),(-1,-1),5),
+    ]))
+    story.append(summary_tbl)
+    story.append(Spacer(1, 4))
+    story.append(_bullet_box(summary["key_findings"], "Key Findings", TINT_BLUE, ACCENT_BLUE))
+    story.append(Spacer(1, 6))
+
+    def _pdf_refs(ids, fallback):
+        links = [f'<link href="#{rid}" color="#2453A6"><u>{_p_esc(rid, uni)}</u></link>' for rid in ids if rid in b["evidence_reference_index"]]
+        return "; ".join(links) if links else _p_esc(fallback, uni)
+
     # Case metadata grid
     meta_rows = [
         [_p("Procedural Stage", s_small_b), _p(b["stage"], s_small), _p("Submitting Party", s_small_b), _p(b["submitting_party"], s_small)],
@@ -1409,11 +1470,11 @@ def build_pdf_report(report: dict, payload: dict) -> bytes:
         story.append(Spacer(1, 4))
 
     tt = b["timetable_conflict"]
-    if tt.get("hearing_date"):
+    if tt:
         is_conflict = bool(tt.get("has_hearing_conflict"))
         is_tight = tt.get("status") == "tight"
-        tt_bg = TINT_RED if is_conflict else (TINT_AMBER if is_tight else TINT_GREEN)
-        tt_accent = RED if is_conflict else (AMBER if is_tight else GREEN)
+        tt_bg = TINT_RED if is_conflict else (TINT_AMBER if is_tight or tt.get("status") in ("unknown", "elapsed") else TINT_GREEN)
+        tt_accent = RED if is_conflict else (AMBER if is_tight or tt.get("status") in ("unknown", "elapsed") else GREEN)
         tt_title = (
             "Hearing Timetable Conflict Check — Alert"
             if is_conflict
@@ -1444,7 +1505,7 @@ def build_pdf_report(report: dict, payload: dict) -> bytes:
             st_clr = GREEN if st_raw == "explained" else (RED if st_raw == "unexplained" else AMBER)
             st_bg = TINT_GREEN if st_raw == "explained" else (TINT_RED if st_raw == "unexplained" else TINT_AMBER)
             st_lbl = st_raw.replace("_", " ").title()
-            rec_note = f"<b>{_p_esc(seg.get('evidence_ref', ''), uni)}</b>"
+            rec_note = _pdf_refs([r["id"] for r in seg.get("evidence_references", [])], seg.get("evidence_ref", ""))
             anote = _non_blank(seg.get("assessment_note"), "")
             if anote:
                 rec_note += f"<br/>{_p_esc(anote, uni)}"
@@ -1465,7 +1526,7 @@ def build_pdf_report(report: dict, payload: dict) -> bytes:
         story.append(Spacer(1, 5))
 
     if b["prior_extensions"]:
-        story.append(Paragraph("Prior Extensions Covering the Same Evidence", s_h2))
+        story.append(Paragraph("Recorded Prior Extensions (Separate from Current Delay)", s_h2))
         ext_rows = [[
             Paragraph("Order", s_th),
             Paragraph("Extended Window", s_th),
@@ -1477,7 +1538,7 @@ def build_pdf_report(report: dict, payload: dict) -> bytes:
                 _p(ext.get("order", "Prior Order"), s_small_b),
                 _p(f"{ext.get('from_date', '')} -> {ext.get('to_date', '')}", s_small),
                 Paragraph(f"<b>{_p_esc(ext.get('days', 0), uni)}</b>", s_small_c),
-                _p(_non_blank(ext.get("note"), "Extension covered the same exhibit."), s_small),
+                Paragraph(_pdf_refs([r["id"] for r in ext.get("evidence_references", [])], ext.get("note") or "Confirm original order.") + " — confirm underlying order and scope.", s_small),
             ])
         ext_tbl = Table(ext_rows, colWidths=[100, 130, 42, content_w - 272], repeatRows=1, splitInRow=0)
         ext_tbl.setStyle(TableStyle([
@@ -1560,7 +1621,7 @@ def build_pdf_report(report: dict, payload: dict) -> bytes:
     # SECTION 3: Four-Factor Balancing Analysis
     # =======================================================================
     story.extend(_sec_heading("3. Four-Factor Balancing Analysis"))
-    story.append(_p(b["sections"]["3_four_factor_analysis"]))
+    story.append(_p("The four findings below distinguish recorded facts, evidence references and matters requiring tribunal consideration." if b["factors"] else b["sections"]["3_four_factor_analysis"]))
     if b["factors"]:
         ff_rows = [[
             Paragraph("Factor & Rating", s_th),
@@ -1579,7 +1640,7 @@ def build_pdf_report(report: dict, payload: dict) -> bytes:
             ff_rows.append([
                 _pr(f"<b>{_p_esc(f['label'], uni)}</b><br/><font color='{r_clr}'><b>[{_p_esc(f['rating'], uni)}]</b></font>", s_small),
                 _p(f["finding"], s_small),
-                _p(f["evidence_refs"], s_small),
+                _pr(_pdf_refs(f["evidence_reference_ids"], f["evidence_refs"]), s_small),
                 _p(f["risk_gap"], s_small),
             ])
         ff_tbl = Table(ff_rows, colWidths=[106, 224, 102, content_w - 432], repeatRows=1, splitInRow=0)
@@ -1598,7 +1659,7 @@ def build_pdf_report(report: dict, payload: dict) -> bytes:
     # =======================================================================
     # SECTION 4: Relevant Legal Authorities & Case-Specific Application
     # =======================================================================
-    s4_lead = _sec_heading("4. Relevant Legal Authorities & Case-Specific Application") + [_p(b["sections"]["4_relevant_case_authorities"])]
+    s4_lead = _sec_heading("4. Relevant Legal Authorities & Case-Specific Application") + [_p("The case-specific applications below distinguish governing law, contextual guidance and downstream enforcement risk." if b["authorities"] else b["sections"]["4_relevant_case_authorities"])]
     if not b["authorities"]:
         story.extend(s4_lead)
     for idx, a in enumerate(b["authorities"], 1):
@@ -1626,7 +1687,7 @@ def build_pdf_report(report: dict, payload: dict) -> bytes:
                 if "provids=sc1-" in a["source"].lower()
                 else ""
             )
-            src_html = f"<a href='{safe_href}' color='#1D4ED8'><u>{_p_esc(a['source'], uni)}</u></a>{src_note}"
+            src_html = f"<a href='{safe_href}' color='#1D4ED8'><u>Open official source and provision context</u></a>{src_note}"
         else:
             src_html = "Verify official text manually."
 
@@ -1634,7 +1695,9 @@ def build_pdf_report(report: dict, payload: dict) -> bytes:
             f"<b>Authority / Provision:</b> {_p_esc(a['authority'], uni)} — {_p_esc(a['relevant_provision'], uni)}<br/>"
             f"<b>Binding Status:</b> {_p_esc(a['binding_status'], uni)} &nbsp;|&nbsp; "
             f"<b>Verification:</b> {_p_esc(a['verification_status'], uni)}<br/>"
-            f"<b>Legal Principle:</b> {_p_esc(a['legal_principle'], uni)}<br/>"
+            f"<b>Legal Principle (summary):</b> {_p_esc(a['legal_principle'], uni)}<br/>"
+            f"<b>Source excerpt:</b> {_p_esc(a['excerpt_locator'], uni)} — {_p_esc(a['authority_excerpt'] or 'Consult official source', uni)}<br/>"
+            f"<b>Source verification date:</b> {_p_esc(a['source_verified_on'] or 'Not separately recorded', uni)} (source and provision)<br/>"
             f"<b>Application to This Case:</b> {_p_esc(a['application_to_case'], uni)}<br/>"
             f"<b>Procedural Direction:</b> {_p_esc(a['procedural_direction'], uni)}<br/>"
             f"<b>Source:</b> {src_html}"
@@ -1664,7 +1727,7 @@ def build_pdf_report(report: dict, payload: dict) -> bytes:
     # SECTION 5: Comparison of Procedural Options (Neutral, Unranked)
     # =======================================================================
     story.extend(_sec_heading("5. Comparison of Procedural Options (Neutral, Unranked)"))
-    story.append(_p(b["sections"]["5_comparison_of_procedural_options"]))
+    story.append(_p("The following unranked comparison sets out competing party rights, potential schedule impacts and concrete procedural steps." if b["scenarios"] else b["sections"]["5_comparison_of_procedural_options"]))
 
     if b["scenarios"]:
         total_sc = len(b["scenarios"])
@@ -1780,6 +1843,20 @@ def build_pdf_report(report: dict, payload: dict) -> bytes:
         story.append(q_tbl)
     story.append(Spacer(1, 6))
 
+    if b["human_review"]:
+        r = b["human_review"]
+        story.extend(_sec_heading("Human Review — separate from AI baseline"))
+        story.append(_p(f"Reviewer: {r['reviewer']} | {r['reviewed_at']}"))
+        story.append(_p(r["note"]))
+        story.append(_p("Reviewed totals: " + ", ".join(f"{k.replace('_',' ').title()}: {v} days" for k,v in r["reviewed_totals"].items())))
+        for d in r["decisions"]:
+            story.append(_p(f"{d['start_date']} to {d['end_date']}: {d['original_status']} → {d['reviewed_status']} — {d['remark']}"))
+    if b["evidence_reference_index"]:
+        story.extend(_sec_heading("Evidence Reference Appendix"))
+        story.append(_p("Exact extracted source quotations; verify primary documents independently."))
+        for rid, ref in b["evidence_reference_index"].items():
+            story.append(_pr(f'<a name="{rid}"/><b>{_p_esc(rid, uni)}</b> — {_p_esc(ref["filename"], uni)}', s_small_b))
+            story.append(_pr(f'<font backColor="#FFF2B3">{_p_esc(ref["quote"], uni)}</font>', s_body))
     disc_tbl = Table([[Paragraph(f"<b>Disclaimer:</b> {_p_esc(b['disclaimer'], uni)}", s_small_muted)]], colWidths=[content_w])
     disc_tbl.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), LIGHT_BG),
